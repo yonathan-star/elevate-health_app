@@ -2,116 +2,215 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/timezone.dart' as tz;
-import 'package:timezone/data/latest.dart' as tzdata;
+
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/onboarding_screen.dart';
 import 'providers/sugar_provider.dart';
-
-final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
-    FlutterLocalNotificationsPlugin();
-
-Future<void> initializeNotifications() async {
-  const AndroidInitializationSettings initializationSettingsAndroid =
-      AndroidInitializationSettings('@mipmap/ic_launcher');
-  const InitializationSettings initializationSettings = InitializationSettings(
-    android: initializationSettingsAndroid,
-  );
-  await flutterLocalNotificationsPlugin.initialize(initializationSettings);
-}
-
-Future<void> scheduleDailyReminder() async {
-  try {
-    await flutterLocalNotificationsPlugin.zonedSchedule(
-      0,
-      'Log your sugar today 🌱',
-      'Keep your streak alive!',
-      _nextInstanceOf8AM(),
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'daily_reminder',
-          'Daily Reminder',
-          channelDescription: 'Daily reminder to log sugar intake',
-          importance: Importance.max,
-          priority: Priority.high,
-        ),
-      ),
-      androidAllowWhileIdle: true,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-      matchDateTimeComponents: DateTimeComponents.time,
-    );
-  } catch (_) {
-    // Fallback: show an immediate notification so the toggle gives feedback
-    await flutterLocalNotificationsPlugin.show(
-      0,
-      'Reminder enabled',
-      'Daily reminder scheduling may require exact alarm permissions.',
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'daily_reminder',
-          'Daily Reminder',
-          channelDescription: 'Daily reminder to log sugar intake',
-          importance: Importance.defaultImportance,
-          priority: Priority.defaultPriority,
-        ),
-      ),
-    );
-  }
-}
-
-tz.TZDateTime _nextInstanceOf8AM() {
-  final now = tz.TZDateTime.now(tz.local);
-  var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, 8);
-  if (scheduled.isBefore(now)) {
-    scheduled = scheduled.add(const Duration(days: 1));
-  }
-  return scheduled;
-}
+import 'services/notification_service.dart';
+import 'widgets/theme_toggle.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
-  // Initialize timezone database and set a default local location to avoid late init errors
-  tzdata.initializeTimeZones();
-  tz.setLocalLocation(tz.UTC);
-  await initializeNotifications();
-  runApp(const MyApp());
+  // Read persisted theme preference early so ThemeProvider can be constructed
+  // with the correct initial value to avoid a theme flicker on startup.
+  final prefs = await SharedPreferences.getInstance();
+  final initialIsDark = prefs.getBool('is_dark_mode') ?? false;
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: true,
+  );
+  try {
+    await NotificationService.init(); // notifications ready early
+  } catch (e, st) {
+    // Don't crash the app if notification init fails on a device; log and continue.
+    // This can happen when platform integration is missing or permissions API
+    // surfaces an unexpected error on some devices.
+    debugPrint('NotificationService.init() failed: $e');
+    debugPrint('$st');
+  }
+  runApp(MyApp(initialIsDark: initialIsDark));
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class MyApp extends StatefulWidget {
+  final bool initialIsDark;
+  const MyApp({super.key, required this.initialIsDark});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  bool _onboardingComplete = false;
+  bool _loading = true;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  // Keep provider instances on the State so they are not recreated on every
+  // build. Recreating providers during a theme change was causing listeners
+  // and mounted contexts to be torn down which produced many "unmounted"
+  // exceptions and navigation resets.
+  late final SugarProvider _sugarProvider;
+  late final ThemeProvider _themeProvider;
+  late final Widget _authStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkOnboarding();
+    // initialize providers once
+    _sugarProvider = SugarProvider();
+    _themeProvider = ThemeProvider(initialIsDark: widget.initialIsDark);
+    // Create a single StreamBuilder instance for auth state and reuse it
+    // across rebuilds. Recreating the StreamBuilder (and therefore the
+    // HomeScreen) on theme changes caused the app to jump back to the
+    // initial Home tab. Keeping the StreamBuilder instance avoids that.
+    _authStream = StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.userChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final user = snapshot.data;
+        if (user != null) {
+          if (user.emailVerified) {
+            return const HomeScreenWithExtras();
+          }
+        }
+        return const LoginScreen();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    // dispose providers we created
+    try {
+      _sugarProvider.dispose();
+    } catch (_) {}
+    try {
+      _themeProvider.dispose();
+    } catch (_) {}
+    super.dispose();
+  }
+
+  Future<void> _checkOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _onboardingComplete = prefs.getBool('onboarding_complete') ?? false;
+      _loading = false;
+    });
+  }
+
+  void _finishOnboarding() {
+    setState(() {
+      _onboardingComplete = true;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (context) => SugarProvider(),
-      child: MaterialApp(
-        title: 'Elevate Health',
-        theme: ThemeData(
-          primarySwatch: Colors.green,
-          fontFamily: 'Poppins',
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF2F5132),
-            brightness: Brightness.light,
-          ),
-        ),
-        home: StreamBuilder<User?>(
-          stream: FirebaseAuth.instance.authStateChanges(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
+    return MultiProvider(
+      providers: [
+        // Use the .value constructor to hand pre-created instances that live
+        // on this State object. This avoids recreating them during builds.
+        ChangeNotifierProvider.value(value: _sugarProvider),
+        ChangeNotifierProvider.value(value: _themeProvider),
+      ],
+      child: Consumer<ThemeProvider>(
+        builder: (context, themeProvider, _) {
+          return MaterialApp(
+            title: 'Elevate Health',
+            theme: () {
+              const primaryGreen = Color(0xFF2F8A4A); // aesthetic green
+              final scheme =
+                  ColorScheme.fromSeed(
+                    seedColor: primaryGreen,
+                    brightness: Brightness.light,
+                  ).copyWith(
+                    surface: Colors.white,
+                    primary: primaryGreen,
+                    onPrimary: Colors.white,
+                  );
+              return ThemeData(
+                colorScheme: scheme,
+                scaffoldBackgroundColor: const Color(0xFFF6FBF6),
+                primaryColor: scheme.primary,
+                fontFamily: 'Poppins',
+                appBarTheme: AppBarTheme(
+                  backgroundColor: scheme.primary,
+                  // Use onBackground so transparent AppBars show readable icons/text
+                  foregroundColor: scheme.onBackground,
+                  elevation: 0,
+                ),
+                floatingActionButtonTheme: FloatingActionButtonThemeData(
+                  backgroundColor: scheme.primary,
+                  foregroundColor: scheme.onPrimary,
+                ),
+                bottomNavigationBarTheme: BottomNavigationBarThemeData(
+                  selectedItemColor: scheme.primary,
+                  unselectedItemColor: scheme.onSurface.withAlpha(
+                    (0.6 * 255).toInt(),
+                  ),
+                  backgroundColor: scheme.surface,
+                ),
               );
-            }
-            if (snapshot.hasData) {
-              return const HomeScreen();
-            }
-            return const LoginScreen();
-          },
-        ),
+            }(),
+            darkTheme: () {
+              const primaryGreen = Color(0xFF2F8A4A);
+              final scheme =
+                  ColorScheme.fromSeed(
+                    seedColor: primaryGreen,
+                    brightness: Brightness.dark,
+                  ).copyWith(
+                    surface: const Color(0xFF0B1F12),
+                    primary: primaryGreen,
+                    onPrimary: Colors.white,
+                  );
+              return ThemeData.dark().copyWith(
+                colorScheme: scheme,
+                primaryColor: scheme.primary,
+                appBarTheme: AppBarTheme(
+                  backgroundColor: scheme.surface,
+                  foregroundColor: scheme.onSurface,
+                  elevation: 0,
+                ),
+                floatingActionButtonTheme: FloatingActionButtonThemeData(
+                  backgroundColor: scheme.primary,
+                  foregroundColor: scheme.onPrimary,
+                ),
+                bottomNavigationBarTheme: BottomNavigationBarThemeData(
+                  selectedItemColor: scheme.primary,
+                  unselectedItemColor: scheme.onSurface.withAlpha(
+                    (0.6 * 255).toInt(),
+                  ),
+                  backgroundColor: scheme.surface,
+                ),
+              );
+            }(),
+            themeMode: themeProvider.isDark ? ThemeMode.dark : ThemeMode.light,
+            navigatorKey: _navigatorKey,
+            home: _loading
+                ? const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  )
+                : !_onboardingComplete
+                    ? OnboardingScreen(onFinish: _finishOnboarding)
+                    : _authStream,
+          );
+        },
       ),
     );
+  }
+}
+
+class HomeScreenWithExtras extends StatelessWidget {
+  const HomeScreenWithExtras({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const HomeScreen();
   }
 }

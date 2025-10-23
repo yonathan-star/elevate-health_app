@@ -1,0 +1,158 @@
+"""Focused training runner for a quick smoke test.
+
+This script builds FastAI DataLoaders from the Food-101-style folder layout
+and runs a short smoke fine-tune using a torchvision ResNeXt/resnet backbone.
+
+Intended for quick local tests on Windows. By default the script uses
+num_workers=0 on Windows to avoid multiprocessing spawn issues; set
+FASTAI_NUM_WORKERS in the environment if you want different behavior on
+non-Windows platforms.
+
+Run:
+    python run_training.py
+"""
+from pathlib import Path
+import sys
+import traceback
+import logging
+import os
+
+# Setup logging to file so we can capture long-running output.
+LOG_FILE = Path(__file__).resolve().parent / 'run_training.log'
+LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[
+    logging.FileHandler(str(LOG_FILE), mode='w', encoding='utf-8'),
+    logging.StreamHandler(sys.stdout)
+])
+log = logging.getLogger('run_training')
+print(f'Logging to: {LOG_FILE}')
+
+EPOCHS = 1
+BS = 32
+SZ = 224
+
+# dataset path candidates (same as notebook)
+candidates = [
+    Path(r"c:/Users/Yon/Downloads/elevate-health/food41-002 (1)/images"),
+    Path(r"c:/Users/Yon/Downloads/elevate-health/food41-002/images"),
+]
+
+
+def find_data_path():
+    for p in candidates:
+        if p.exists():
+            return p
+    return None
+
+
+def get_num_workers():
+    try:
+        if sys.platform == 'win32':
+            return 0
+        return int(os.environ.get('FASTAI_NUM_WORKERS', '0'))
+    except Exception:
+        return 0
+
+
+def main():
+    DATA_PATH = find_data_path()
+    if DATA_PATH is None:
+        log.error('DATA PATH not found. Checked the following locations:')
+        for p in candidates:
+            log.error('  - %s', p)
+        sys.exit(2)
+
+    log.info('Using DATA_PATH: %s', DATA_PATH)
+
+    try:
+        import torch
+        print('torch', torch.__version__, 'cuda available:', torch.cuda.is_available())
+        import numpy as np
+        import fastai.vision.all as fa
+        import torchvision.models as tv
+    except Exception:
+        traceback.print_exc()
+        print('Ensure fastai, torch and torchvision are installed in this Python environment.')
+        sys.exit(1)
+
+    # Build DataBlock
+    log.info('Building DataLoaders... (this may take a moment)')
+
+    dblock = fa.DataBlock(
+        blocks=(fa.ImageBlock, fa.CategoryBlock),
+        get_items=fa.get_image_files,
+        splitter=fa.RandomSplitter(valid_pct=0.2, seed=42),
+        get_y=fa.parent_label,
+        item_tfms=fa.Resize(SZ),
+        batch_tfms=fa.aug_transforms()
+    )
+
+    num_workers = get_num_workers()
+
+    try:
+        dls = dblock.dataloaders(DATA_PATH, bs=BS, num_workers=num_workers)
+    except Exception:
+        traceback.print_exc()
+        print('Error creating dataloaders. Check dataset layout (class per folder).')
+        sys.exit(1)
+
+    log.info('DataLoaders created:')
+    log.info('  train batches: %s', len(dls.train))
+    log.info('  valid batches: %s', len(dls.valid))
+    log.info('  vocab size: %s', len(dls.vocab))
+
+    # Choose a ResNeXt architecture (preferred) with sensible fallbacks.
+    arch = None
+    sel_name = None
+    for name in ('resnext101_32x8d', 'resnext50_32x4d', 'resnet18'):
+        arch = getattr(tv, name, None)
+        if arch is not None:
+            sel_name = name
+            break
+    if arch is None:
+        log.error('No supported torchvision architectures found; please install torchvision with models.')
+        sys.exit(1)
+    log.info('Using architecture: %s', sel_name)
+
+    log.info('Creating learner...')
+    learn = fa.vision_learner(dls, arch, metrics=fa.accuracy)
+    log.info('Learner created. Starting fine_tune for %s epoch(s)', EPOCHS)
+
+    try:
+        learn.fine_tune(EPOCHS)
+    except Exception:
+        traceback.print_exc()
+        log.exception('Training failed')
+        sys.exit(1)
+
+    log.info('Saving model...')
+    try:
+        learn.save('better_model')
+        learn.export('export.pkl')
+        log.info('Saved better_model and export.pkl')
+    except Exception:
+        traceback.print_exc()
+        log.exception('Failed to save/export model')
+
+    # Do a single prediction sample
+    try:
+        xb, yb = dls.valid.one_batch()
+        img = dls.valid_ds[0][0]
+        print('Sample predict on one validation item...')
+        pred = learn.predict(img)
+        print('Predict result:', pred)
+    except Exception:
+        traceback.print_exc()
+        print('Prediction step failed, but training may have completed.')
+
+    print('Done.')
+
+
+if __name__ == '__main__':
+    # Windows: ensure multiprocessing spawn is safe
+    try:
+        import multiprocessing
+        multiprocessing.freeze_support()
+    except Exception:
+        pass
+    main()
