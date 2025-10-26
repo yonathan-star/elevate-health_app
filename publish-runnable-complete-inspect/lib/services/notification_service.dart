@@ -228,7 +228,7 @@ class NotificationService {
       throw Exception('Notification permission not granted');
     }
 
-    // Ask for exact alarms; if not granted, we still schedule inexactly.
+    // Choose schedule mode depending on exact alarm permission
     AndroidScheduleMode mode = AndroidScheduleMode.inexactAllowWhileIdle;
     if (await _ensureExactAlarmPermission()) {
       mode = AndroidScheduleMode.exactAllowWhileIdle;
@@ -238,41 +238,40 @@ class NotificationService {
     }
 
     final now = tz.TZDateTime.now(tz.local);
-    var next = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
-    // If the selected time is in the past (today), schedule for tomorrow
-    if (next.isBefore(now)) {
-      next = next.add(const Duration(days: 1));
-    }
+    var scheduledDate = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
+    if (scheduledDate.isBefore(now)) scheduledDate = scheduledDate.add(const Duration(days: 1));
 
-    // Log the computed zoned time so it's easier to debug delivery issues.
-    developer.log('📅 Daily notification scheduled for (zoned): $next (now=$now)');
+    developer.log('📅 Daily notification scheduled for (zoned): $scheduledDate (now=$now)');
 
     try {
-      // Use enhanced notification details for reliable background notifications
       final details = NotificationDetails(
         android: AndroidNotificationDetails(
-          'daily_reminder',
-          'Daily Reminder',
-          channelDescription: 'Daily reminder to log sugar intake',
+          _androidChannelId,
+          _androidChannelName,
+          channelDescription: _androidChannelDesc,
           importance: Importance.max,
           priority: Priority.high,
           enableVibration: true,
           playSound: true,
           showWhen: true,
           enableLights: true,
-          ledColor: Color(0xFF2F5132),
+          ledColor: const Color(0xFF2F5132),
           ledOnMs: 1000,
           ledOffMs: 500,
           fullScreenIntent: true,
           category: AndroidNotificationCategory.alarm,
-          // Ensure notifications use the same launcher icon as the app.
           icon: '@mipmap/ic_launcher',
         ),
       );
-        // androidAllowWhileIdle is deprecated; use androidScheduleMode instead.
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-        matchDateTimeComponents: DateTimeComponents.time, // repeat daily
+
+      await _plugin.zonedSchedule(
+        _dailyId,
+        'Time to log your sugar intake!',
+        'Keep track of your daily sugar consumption.',
+        scheduledDate,
+        details,
+        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: DateTimeComponents.time,
         androidScheduleMode: mode,
       );
       developer.log('✅ Daily notification scheduled successfully');
