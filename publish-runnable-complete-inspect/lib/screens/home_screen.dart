@@ -259,9 +259,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
-    if (result != null) {
+      if (result != null) {
+      // Optimistically update local UI, then persist and refresh from provider
       setState(() => _meals[meal]?.add(result));
-      // Persist manual entry so charts/daily log reflect it
       try {
         await provider.addFoodEntry({
           'date': DateTime.now().toIso8601String(),
@@ -273,6 +273,8 @@ class _HomeScreenState extends State<HomeScreen> {
           'sugar': 0.0,
           'servings': 1.0,
         });
+        // Refresh local meals mapping from provider so items gain the persisted id
+        _syncMealsFromProvider();
       } catch (_) {}
     }
   }
@@ -680,6 +682,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                         'serving_grams': 100.0,
                                         'glycemic_index': res['glycemic_index'] ?? _estimateGIFromPer100(per100Sugar),
                                       });
+                                      // refresh local meals mapping so UI items get persisted ids
+                                      _syncMealsFromProvider();
                                     } catch (_) {}
                                   },
                                   icon: const Icon(Icons.search),
@@ -939,6 +943,8 @@ class _HomeScreenState extends State<HomeScreen> {
               'serving_grams': item['serving_grams'],
               'glycemic_index': item['glycemic_index'],
             });
+            // ensure the local meals reflect the authoritative provider state
+            _syncMealsFromProvider();
           } catch (e) {
             savedMessenger.showSnackBar(SnackBar(content: Text('Save failed: $e')));
           }
@@ -1030,7 +1036,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       if (matched != null) {
                         final success = await provider.deleteFoodEntry(matched);
                         if (success) {
-                          setState(() => _meals[meal]!.remove(f));
+                          // Refresh local meals to reflect authoritative provider state
+                          _syncMealsFromProvider();
                         } else {
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not delete the entry.')));
                         }
@@ -1050,7 +1057,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           deleted = await provider.deleteFoodEntry(loose);
                         }
                         if (deleted) {
-                          setState(() => _meals[meal]!.remove(f));
+                          _syncMealsFromProvider();
                         } else {
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not delete the entry.')));
                         }
@@ -1084,7 +1091,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ],
                         ),
                       );
-                      if (res == true) {
+                        if (res == true) {
                         final updated = {
                           'name': nameC.text.trim(),
                           'servings': double.tryParse(servingsC.text.trim()) ?? (f['servings'] ?? 1),
@@ -1095,6 +1102,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         };
                         if (matched != null) {
                           await provider.updateFoodEntry(matched, updated);
+                            // Ensure local UI stays in sync with provider
+                            _syncMealsFromProvider();
                         } else {
                           // no persisted match found: create a new persisted entry
                           await provider.addFoodEntry({
@@ -1107,17 +1116,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             'sugar': 0.0,
                             'servings': updated['servings'],
                           });
+                            _syncMealsFromProvider();
                         }
                         // update local UI
-                        setState(() {
-                          f['name'] = updated['name'];
-                          f['servings'] = updated['servings'];
-                          // if meal changed, move between tiles
-                          if (selectedMeal != meal) {
-                            _meals[meal]!.remove(f);
-                            _meals[selectedMeal]!.add(f);
-                          }
-                        });
+                        // The authoritative refresh above will update _meals; if the
+                        // caller still needs an immediate visual change, trigger a
+                        // rebuild (no-op if _syncMealsFromProvider already called).
+                        setState(() {});
                       }
                     }
                   },
@@ -1352,6 +1357,8 @@ class _HomeScreenState extends State<HomeScreen> {
         'serving_grams': gramsPerServing > 0 ? gramsPerServing : null,
       };
       await provider.addFoodEntry(foodEntry);
+      // refresh local meal tiles so the added item has the persisted id
+      _syncMealsFromProvider();
     } catch (_) {}
 
     if (!mounted) return;
