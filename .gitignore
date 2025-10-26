@@ -1,0 +1,32 @@
+# Flutter/Dart build artifacts
+**/build/
+**/.dart_tool/
+**/android/.gradle/
+*.apk
+*.aab
+kernel_blob.bin
+*.dill
+*.so
+
+# Python virtual environments and cache
+venv*/
+__pycache__/
+*.pyc
+
+# Backup folders
+backup-artifacts/
+*-backup/
+*.zip
+
+# IDE
+.idea/
+.vscode/
+
+# Generated files
+*.generated.dart
+*.g.dart
+*.freezed.dart
+
+# Temporary files
+*.log
+*.tmp

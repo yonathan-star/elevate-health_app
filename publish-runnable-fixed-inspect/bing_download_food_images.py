@@ -1,0 +1,177 @@
+from bing_image_downloader import downloader
+import os
+
+FOODS = [
+    "apple fruit",
+    "blackberry fruit",
+    "bell pepper",
+    "corn",
+    "peas",
+    "cabbage",
+    "zucchini",
+    "eggplant",
+    "sweet potato",
+    "asparagus",
+    "artichoke",
+    "beet",
+    "radish",
+    "turnip",
+    "celery",
+    "mushroom",
+    "garlic",
+    "ginger",
+    "rice",
+    "bread",
+    "pasta",
+    "noodles",
+    "oatmeal",
+    "cereal",
+    "tortilla",
+    "bagel",
+    "pita",
+    "bun",
+    "biscuit",
+    "roll",
+    "scone",
+    "english muffin",
+    "cornbread",
+    "chicken",
+    "beef",
+    "pork",
+    "fish",
+    "shrimp",
+    "egg",
+    "turkey",
+    "lamb",
+    "sausage",
+    "bacon",
+    "ham",
+    "meatball",
+    "salmon",
+    "tuna",
+    "crab",
+    "lobster",
+    "duck",
+    "veal",
+    "milk",
+    "cheese",
+    "yogurt",
+    "butter",
+    "cream",
+    "ice cream",
+    "cottage cheese",
+    "sour cream",
+    "whipped cream",
+    "pizza",
+    "hamburger",
+    "sandwich",
+    "hot dog",
+    "soup",
+    "salad",
+    "fries",
+    "chips",
+    "taco",
+    "burrito",
+    "wrap",
+    "stew",
+    "curry",
+    "lasagna",
+    "spaghetti",
+    "fried rice",
+    "sushi",
+    "pancake",
+    "waffle",
+    "omelette",
+    "toast",
+    "dumpling",
+    "spring roll",
+    "roast chicken",
+    "grilled cheese",
+    "mashed potatoes",
+    "scrambled eggs",
+    "meatloaf",
+    "chili",
+    "shepherd's pie",
+    "quiche",
+    "fajitas",
+    "sloppy joe",
+    "pot roast",
+    "chicken nuggets",
+    "fish sticks",
+    "mac and cheese",
+    "chicken parmesan",
+    "beef stew",
+    "egg salad",
+    "tuna salad",
+    "coleslaw",
+    "potato salad",
+    "deviled eggs",
+    "stuffed peppers",
+    "cabbage rolls",
+    "beef stroganoff",
+    "chicken alfredo",
+    "shrimp scampi",
+    "chicken fried rice",
+    "beef tacos",
+    "chicken quesadilla",
+    "vegetable stir fry",
+    "cookie",
+    "cake",
+    "brownie",
+    "donut",
+    "muffin",
+    "croissant",
+    "pie",
+    "pudding",
+    "custard",
+    "jelly",
+    "jam",
+    "honey",
+    "chocolate",
+    "candy",
+    "granola bar",
+    "ice pop",
+    "marshmallow",
+    "rice pudding",
+    "apple pie",
+    "banana bread",
+    "lemon bar",
+    "cheesecake",
+    "carrot cake",
+    "cinnamon roll",
+    "shortbread",
+    "macaron",
+    "eclair",
+    "tiramisu",
+    "trifle",
+    "sherbet",
+    "fudge"
+]
+
+LIMIT = 100  # Number of images per food
+OUTPUT_DIR = "dataset"
+
+# Download images and move them to the correct folder
+for food in FOODS:
+    print(f"Downloading images for: {food}")
+    downloader.download(food, limit=LIMIT, output_dir=OUTPUT_DIR, adult_filter_off=True, force_replace=False, timeout=60)
+    # Move images from Bing's subfolder to the main food folder
+    src_folder = os.path.join(OUTPUT_DIR, food, 'images')
+    dest_folder = os.path.join(OUTPUT_DIR, food.replace(" ", "_").lower())
+    if not os.path.exists(dest_folder):
+        os.makedirs(dest_folder)
+    if os.path.exists(src_folder):
+        for img_file in os.listdir(src_folder):
+            src_path = os.path.join(src_folder, img_file)
+            dest_path = os.path.join(dest_folder, img_file)
+            try:
+                os.rename(src_path, dest_path)
+            except Exception as e:
+                print(f"Error moving {img_file}: {e}")
+        # Remove Bing's subfolder after moving
+        try:
+            os.rmdir(src_folder)
+            os.rmdir(os.path.join(OUTPUT_DIR, food))
+        except Exception:
+            pass
+print("Image download and sorting complete.")

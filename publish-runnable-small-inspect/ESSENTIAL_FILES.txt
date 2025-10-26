@@ -1,0 +1,21 @@
+Essential files for running this app from GitHub
+
+Include these in the repo for a runnable copy (minimal set):
+
+- pubspec.yaml
+- lib/
+  - main.dart
+  - providers/ (e.g., sugar_provider.dart)
+  - services/ (notification_service.dart, nutrition_lookup_service.dart, barcode_lookup_service.dart)
+  - screens/ (home_screen.dart, progress_screen.dart, login_screen.dart, friends_screen.dart, etc.)
+  - widgets/ (app_bottom_nav_bar.dart, progress_chart.dart, streak_widget.dart, etc.)
+- assets/ (images/icons referenced in pubspec.yaml)
+- android/ (app/ and project config including google-services.json if you choose to include it)
+- ios/ (Runner project; include GoogleService-Info.plist if you choose to include it)
+- README.md (or my-project/README_RUN.md) explaining setup
+- test/ (optional but helpful)
+
+Keep out of repo or store elsewhere:
+- Large model weights and dataset directories (models/, food41-002/, etc.)
+- Build outputs and generated directories (.dart_tool/, build/)
+- Local environment files, keys, or secrets

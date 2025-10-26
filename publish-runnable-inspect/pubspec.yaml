@@ -1,0 +1,57 @@
+name: elevate_health_app
+description: A new Flutter project.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  # Relax SDK constraint temporarily so this repo can run with the installed
+  # Flutter/Dart (Dart 3.1.3). Recommended long-term fix: upgrade Flutter to a
+  # version that includes Dart >=3.9.2 and restore this value.
+  sdk: '>=3.1.3 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+    
+  cupertino_icons: ^1.0.8
+  provider: ^6.1.2
+  fl_chart: ^0.69.0
+  shared_preferences: ^2.3.2
+  font_awesome_flutter: ^10.7.0
+  intl: ^0.19.0
+  flutter_launcher_icons: ^0.13.1
+
+  # Firebase (compatible set)
+  firebase_core: ^2.32.0
+  firebase_auth: ^4.20.0
+  cloud_firestore: ^4.17.5
+  url_launcher: ^6.3.0
+
+  # Notifications
+  flutter_local_notifications: ^17.1.2
+  timezone: ^0.9.4
+  http: ^1.2.2
+
+  # ✅ keep the barcode scanner (you still use it in sugar_input_card.dart)
+  mobile_scanner: ^3.5.7
+  # Image capture and on-device ML
+  image_picker: ^0.8.7+4
+  image: ^4.0.21
+  crypto: ^3.0.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icons/icon.png
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/icons/icon.png
+  adaptive_icon_background: "#2F5132" # dark green
+  adaptive_icon_foreground: assets/icons/icon.png
