@@ -17,8 +17,10 @@ class SugarProvider extends ChangeNotifier {
   double _dailySugarLimit = 25.0; // grams
   double _caloriesBurned = 0.0;
   // Streak reminder config: one-off notification id and lead time (minutes before midnight)
-  static const int _streakReminderId = 1000;
-  int _streakReminderMinutesBeforeMidnight = 60; // default: 60 minutes
+  // Streak reminder config: schedule multiple one-off reminders at fixed
+  // lead times before next midnight. IDs use a small contiguous range.
+  static const int _streakReminderBaseId = 1000;
+  static const List<int> _streakReminderLeadMinutes = [600, 360, 120, 60, 30];
   UserProfile? _userProfile;
 
   List<Map<String, dynamic>> get sugarEntries => _sugarEntries;
@@ -664,46 +666,75 @@ class SugarProvider extends ChangeNotifier {
       // If there's an active streak and today's total is <= limit, schedule
       // a reminder; otherwise cancel any previously scheduled reminder.
       if (_currentStreak > 0 && totalToday <= _dailySugarLimit) {
-        // When to notify: next midnight minus lead minutes
+        // Initialize notification system
         try {
           await NotificationService.init();
         } catch (_) {}
-        final tzNow = tz.TZDateTime.now(tz.local);
-        final nextMidnight = tz.TZDateTime(tz.local, tzNow.year, tzNow.month, tzNow.day).add(const Duration(days: 1));
-        final reminderTime = nextMidnight.subtract(Duration(minutes: _streakReminderMinutesBeforeMidnight));
 
-        final Duration until = reminderTime.difference(tzNow);
-        final String humanDelta;
-        if (until.inHours >= 1) {
-          humanDelta = '${until.inHours}h ${until.inMinutes.remainder(60)}m';
-        } else if (until.inMinutes >= 1) {
-          humanDelta = '${until.inMinutes}m';
-        } else {
-          humanDelta = 'now';
+        final tzNow = tz.TZDateTime.now(tz.local);
+        final nextMidnight = tz.TZDateTime(tz.local, tzNow.year, tzNow.month, tzNow.day)
+            .add(const Duration(days: 1));
+
+        // Cancel any previously scheduled streak reminder ids in our range
+        for (int i = 0; i < _streakReminderLeadMinutes.length; i++) {
+          try {
+            await NotificationService.cancelById(_streakReminderBaseId + i);
+          } catch (_) {}
         }
 
         final title = 'Your streak is at risk 🔥';
-        final body = _currentStreak > 0
-            ? 'You have $_currentStreak day(s). Keep it alive — you have $humanDelta to log before it ends.'
-            : 'Keep logging to build your streak.';
 
-        // If reminderTime already passed, show immediate notification
-        if (reminderTime.isBefore(tzNow.add(const Duration(seconds: 5)))) {
-          await NotificationService.showOnceNow(title, body);
-        } else {
-          await NotificationService.cancelById(_streakReminderId);
-          await NotificationService.scheduleOnceAt(id: _streakReminderId, when: reminderTime, title: title, body: body);
+        for (int i = 0; i < _streakReminderLeadMinutes.length; i++) {
+          final lead = _streakReminderLeadMinutes[i];
+          final reminderTime = nextMidnight.subtract(Duration(minutes: lead));
+
+          // Compute a human friendly remaining time
+          final Duration until = reminderTime.difference(tzNow);
+          final String humanDelta;
+          if (until.inHours >= 1) {
+            humanDelta = '${until.inHours}h ${until.inMinutes.remainder(60)}m';
+          } else if (until.inMinutes >= 1) {
+            humanDelta = '${until.inMinutes}m';
+          } else {
+            humanDelta = 'now';
+          }
+
+          final body = _currentStreak > 0
+              ? 'You have $_currentStreak day(s). Keep it alive — you have $humanDelta to log before it ends.'
+              : 'Keep logging to build your streak.';
+
+          // If reminderTime already passed, show immediate notification once
+          if (reminderTime.isBefore(tzNow.add(const Duration(seconds: 5)))) {
+            try {
+              await NotificationService.showOnceNow(title, body);
+            } catch (_) {}
+          } else {
+            try {
+              await NotificationService.scheduleOnceAt(
+                id: _streakReminderBaseId + i,
+                when: reminderTime,
+                title: title,
+                body: body,
+              );
+            } catch (_) {}
+          }
         }
       } else {
-        // no active streak or already exceeded limit: cancel reminder
-        await NotificationService.cancelById(_streakReminderId);
+        // no active streak or already exceeded limit: cancel all reminders in our range
+        for (int i = 0; i < _streakReminderLeadMinutes.length; i++) {
+          try {
+            await NotificationService.cancelById(_streakReminderBaseId + i);
+          } catch (_) {}
+        }
       }
     } catch (e) {
-      // don't let notification errors crash provider
-      try {
-        // best-effort cancel
-        await NotificationService.cancelById(_streakReminderId);
-      } catch (_) {}
+      // don't let notification errors crash provider - best-effort cancel any
+      // scheduled streak reminders in our id range.
+      for (int i = 0; i < _streakReminderLeadMinutes.length; i++) {
+        try {
+          await NotificationService.cancelById(_streakReminderBaseId + i);
+        } catch (_) {}
+      }
     }
   }
 
