@@ -52,3 +52,14 @@ publish-runnable-small3-inspect/
 publish-runnable-small3-repo/
 publish-runnable-temp/
 publish-runnable-zip/
+# keep only publish-runnable-complete-inspect
+publish-runnable-complete-temp/
+publish-runnable-fixed-inspect/
+publish-runnable-inspect/
+publish-runnable-small2/
+publish-runnable-small2-inspect/
+publish-runnable-small3/
+publish-runnable-small3-inspect/
+publish-runnable-small-inspect/
+publish-runnable-small-temp/
+publish-runnable-zip/
