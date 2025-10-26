@@ -55,6 +55,10 @@ class NotificationService {
         channelDescription: _androidChannelDesc,
         importance: Importance.max,
         priority: Priority.high,
+        // Use the generated launcher icon as the notification small icon so
+        // notifications match the app's branding instead of falling back to
+        // the Android robot default.
+        icon: '@mipmap/ic_launcher',
         enableVibration: true,
         playSound: true,
         showWhen: true,
@@ -245,29 +249,26 @@ class NotificationService {
 
     try {
       // Use enhanced notification details for reliable background notifications
-      await _plugin.zonedSchedule(
-        _dailyId,
-        'Log your sugar today 🌱',
-        'Keep your streak alive!',
-        next,
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'daily_reminder',
-            'Daily Reminder',
-            channelDescription: 'Daily reminder to log sugar intake',
-            importance: Importance.max,
-            priority: Priority.high,
-            enableVibration: true,
-            playSound: true,
-            showWhen: true,
-            enableLights: true,
-            ledColor: Color(0xFF2F5132),
-            ledOnMs: 1000,
-            ledOffMs: 500,
-            fullScreenIntent: true,
-            category: AndroidNotificationCategory.alarm,
-          ),
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'daily_reminder',
+          'Daily Reminder',
+          channelDescription: 'Daily reminder to log sugar intake',
+          importance: Importance.max,
+          priority: Priority.high,
+          enableVibration: true,
+          playSound: true,
+          showWhen: true,
+          enableLights: true,
+          ledColor: Color(0xFF2F5132),
+          ledOnMs: 1000,
+          ledOffMs: 500,
+          fullScreenIntent: true,
+          category: AndroidNotificationCategory.alarm,
+          // Ensure notifications use the same launcher icon as the app.
+          icon: '@mipmap/ic_launcher',
         ),
+      );
         // androidAllowWhileIdle is deprecated; use androidScheduleMode instead.
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
