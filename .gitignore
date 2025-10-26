@@ -63,3 +63,6 @@ publish-runnable-small3-inspect/
 publish-runnable-small-inspect/
 publish-runnable-small-temp/
 publish-runnable-zip/
+# ensure these remain untracked
+git-backup-20251025_184242/
+lib/
