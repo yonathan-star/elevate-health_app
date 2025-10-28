@@ -259,6 +259,22 @@ class SugarProvider extends ChangeNotifier {
       };
       _caloriesBurnedEntries.add(entry);
     }
+    // Keep the aggregate `_caloriesBurned` in sync with today's total so the
+    // UI (which displays `prov.caloriesBurned`) reflects the added amount.
+    try {
+      final today = DateTime.now();
+      final todaysTotal = _caloriesBurnedEntries
+          .where((e) {
+            try {
+              final d = DateTime.parse(e['date']);
+              return d.year == today.year && d.month == today.month && d.day == today.day;
+            } catch (_) {
+              return false;
+            }
+          })
+          .fold(0.0, (acc, e) => acc + ((e['calories'] as num?)?.toDouble() ?? 0.0));
+      _caloriesBurned = todaysTotal;
+    } catch (_) {}
     notifyListeners();
     if (_uid == null) return;
     await _ensureUserDoc();
