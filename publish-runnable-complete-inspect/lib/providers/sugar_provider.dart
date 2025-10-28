@@ -434,6 +434,108 @@ class SugarProvider extends ChangeNotifier {
     }
   }
 
+  /// Reset streak counters to zero. If [clearRecentDays] > 0 then also
+  /// remove any sugar/food entries dated within the last [clearRecentDays]
+  /// days (inclusive). This helps make the reset persistent because the
+  /// streak calculation is derived from history.
+  Future<void> resetStreak({int clearRecentDays = 0}) async {
+    final today = DateTime.now();
+    if (clearRecentDays > 0) {
+      final cutoff = DateTime(today.year, today.month, today.day)
+          .subtract(Duration(days: clearRecentDays - 1));
+      // Remove sugar quick-entries within the window
+      _sugarEntries.removeWhere((e) {
+        try {
+          final d = DateTime.parse(e['date']);
+          final day = DateTime(d.year, d.month, d.day);
+          return !day.isBefore(cutoff);
+        } catch (_) {
+          return false;
+        }
+      });
+
+      // Remove food entries within the window
+      _foodEntries.removeWhere((e) {
+        try {
+          final d = DateTime.parse(e['date']);
+          final day = DateTime(d.year, d.month, d.day);
+          return !day.isBefore(cutoff);
+        } catch (_) {
+          return false;
+        }
+      });
+    }
+
+    // Zero counters and persist
+    _currentStreak = 0;
+    _longestStreak = 0;
+    notifyListeners();
+
+    if (_uid == null) {
+      // If not signed in, just keep local state cleared
+      return;
+    }
+
+    await _ensureUserDoc();
+    await _saveData();
+
+    // After changing history/streaks, re-evaluate scheduled reminders.
+    try {
+      await _maybeScheduleStreakReminder();
+    } catch (_) {}
+  }
+
+  /// Force the recorded history so that the computed `currentStreak` equals
+  /// [days]. This is destructive: it removes existing sugar and food entries
+  /// and replaces them with a pattern that yields a streak of exactly [days].
+  ///
+  /// Use only for debugging/admin purposes. [days] will be clamped to 0..365.
+  Future<void> forceSetStreak(int days) async {
+    final clampDays = days.clamp(0, 365);
+    final today = DateTime.now();
+
+    // Clear existing history
+    _sugarEntries.clear();
+    _foodEntries.clear();
+
+    // Insert zero-gram entries for the last `clampDays` days (so they count
+    // as days under the limit). We store a minimal sugar quick-entry for each
+    // day so the day is present in the history map.
+    for (int i = 0; i < clampDays; i++) {
+      final d = today.subtract(Duration(days: i));
+      final entry = {
+        'date': DateTime(d.year, d.month, d.day).toIso8601String(),
+        'grams': 0.0,
+        'category': 'forced-zero',
+      };
+      _sugarEntries.add(entry);
+    }
+
+    // Add a breaking day (the day before the streak) with grams > limit so
+    // the computed current streak is exactly `clampDays`.
+    if (clampDays < 365) {
+      final breakDay = today.subtract(Duration(days: clampDays));
+      final breakEntry = {
+        'date': DateTime(breakDay.year, breakDay.month, breakDay.day).toIso8601String(),
+        'grams': _dailySugarLimit + 10.0,
+        'category': 'forced-break',
+      };
+      _sugarEntries.add(breakEntry);
+    }
+
+    // Recompute and persist
+    _recalculateStreaksFromHistory();
+    notifyListeners();
+
+    if (_uid != null) {
+      await _ensureUserDoc();
+      await _saveData();
+      try {
+        await _maybeScheduleStreakReminder();
+      } catch (_) {}
+    }
+  }
+
   /// Delete the first food entry that matches by date (ISO string), name, meal and calories.
   Future<bool> deleteFoodEntry(Map<String, dynamic> match) async {
     if (_uid == null) return false;
@@ -612,16 +714,14 @@ class SugarProvider extends ChangeNotifier {
 
     // Compute current streak by walking backwards from today and counting
     // consecutive days where total <= limit. Missing days count as 0.
-    DateTime back = endDay;
-    int safety = 0;
     const int maxBackDays = 365; // don't count an absurdly long streak
-    while (true) {
-      final onLimit = totalFor(back) <= _dailySugarLimit;
+    // Walk backwards from today, but cap the scan at `maxBackDays` to avoid
+    // an off-by-one safety issue and prevent absurdly large streaks.
+    for (int i = 0; i < maxBackDays; i++) {
+      final day = endDay.subtract(Duration(days: i));
+      final onLimit = totalFor(day) <= _dailySugarLimit;
       if (onLimit) {
         computedCurrent += 1;
-        back = back.subtract(const Duration(days: 1));
-        safety += 1;
-        if (safety > maxBackDays) break; // safety guard
       } else {
         break;
       }

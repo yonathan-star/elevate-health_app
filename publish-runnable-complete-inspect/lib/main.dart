@@ -61,6 +61,21 @@ class _MyAppState extends State<MyApp> {
     // initialize providers once
     _sugarProvider = SugarProvider();
     _themeProvider = ThemeProvider(initialIsDark: widget.initialIsDark);
+    // Developer helper: optionally force the streak length at startup by
+    // passing --dart-define=FORCE_STREAK_DAYS=<n> to `flutter run`.
+    const envVal = String.fromEnvironment('FORCE_STREAK_DAYS', defaultValue: '');
+    if (envVal.isNotEmpty) {
+      try {
+        final n = int.parse(envVal);
+        // Fire-and-forget; the provider will persist when signed in.
+        Future.microtask(() async {
+          await _sugarProvider.forceSetStreak(n);
+          debugPrint('Forced streak to $n days via FORCE_STREAK_DAYS');
+        });
+      } catch (e) {
+        debugPrint('Invalid FORCE_STREAK_DAYS value: $envVal');
+      }
+    }
     // Create a single StreamBuilder instance for auth state and reuse it
     // across rebuilds. Recreating the StreamBuilder (and therefore the
     // HomeScreen) on theme changes caused the app to jump back to the
