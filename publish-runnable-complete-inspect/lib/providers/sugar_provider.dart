@@ -21,6 +21,10 @@ class SugarProvider extends ChangeNotifier {
   static const int _streakReminderBaseId = 1000;
   static const List<int> _streakReminderLeadMinutes = [600, 360, 120, 60, 30];
   UserProfile? _userProfile;
+  // Track whether we've shown an immediate streak reminder today to avoid
+  // spamming the user when `_maybeScheduleStreakReminder` is called repeatedly
+  // while the app is active.
+  DateTime? _lastImmediateStreakNotificationDate;
 
   List<Map<String, dynamic>> get sugarEntries => _sugarEntries;
   List<Map<String, dynamic>> get foodEntries => _foodEntries;
@@ -819,11 +823,24 @@ class SugarProvider extends ChangeNotifier {
               ? 'You have $_currentStreak day(s). Keep it alive — you have $humanDelta to log before it ends.'
               : 'Keep logging to build your streak.';
 
-          // If reminderTime already passed, show immediate notification once
+          // If reminderTime already passed we previously showed an immediate
+          // notification; that caused repeated notifications when this
+          // method ran multiple times while the app was active. To avoid
+          // spamming, only show a single immediate notification per day (if
+          // any lead time already passed) and otherwise schedule future
+          // reminders.
           if (reminderTime.isBefore(tzNow.add(const Duration(seconds: 5)))) {
-            try {
-              await NotificationService.showOnceNow(title, body);
-            } catch (_) {}
+            // Only show one immediate notification per calendar day.
+            final shouldShowImmediate = _lastImmediateStreakNotificationDate == null ||
+                !(_lastImmediateStreakNotificationDate!.year == tzNow.year &&
+                    _lastImmediateStreakNotificationDate!.month == tzNow.month &&
+                    _lastImmediateStreakNotificationDate!.day == tzNow.day);
+            if (shouldShowImmediate) {
+              try {
+                await NotificationService.showOnceNow(title, body);
+                _lastImmediateStreakNotificationDate = tzNow;
+              } catch (_) {}
+            }
           } else {
             try {
               await NotificationService.scheduleOnceAt(
