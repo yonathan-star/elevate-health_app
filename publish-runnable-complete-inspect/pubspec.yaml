@@ -30,7 +30,7 @@ dependencies:
   # Notifications
   flutter_local_notifications: ^17.1.2
   timezone: ^0.9.4
-  http: ^1.2.2
+  http: ^1.5.0
 
   # ✅ keep the barcode scanner (you still use it in sugar_input_card.dart)
   mobile_scanner: ^3.5.7

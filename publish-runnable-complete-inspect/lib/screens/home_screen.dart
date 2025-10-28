@@ -3,6 +3,7 @@ import 'package:elevate_health_app/screens/health_chat_screen.dart';
 import 'package:elevate_health_app/screens/barcode_scanner_screen.dart';
 import 'package:elevate_health_app/screens/food_search_screen.dart';
 import 'package:elevate_health_app/screens/daily_progress_screen.dart';
+import 'package:elevate_health_app/screens/food_recognition_test_screen.dart';
 import 'package:elevate_health_app/services/barcode_lookup_service.dart';
 import 'package:elevate_health_app/services/nutrition_lookup_service.dart';
 import 'package:elevate_health_app/widgets/water_widget.dart';
@@ -575,6 +576,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     foregroundColor: theme.colorScheme.onPrimary,
                                   ),
                                 ),
+                                // AI recognition moved to bottom-nav center action
                                 ElevatedButton.icon(
                                   onPressed: () async {
                                       final localContext = context;
@@ -895,63 +897,11 @@ class _HomeScreenState extends State<HomeScreen> {
         currentIndex: _navIndex,
         onTap: (i) => setState(() => _navIndex = i),
         centerAction: () async {
-          // Tap: open photo flow
-            final localContext = context;
-            final savedMessenger = ScaffoldMessenger.of(localContext);
-            final provider = Provider.of<SugarProvider>(localContext, listen: false);
-            final item = await Navigator.push<Map<String, dynamic>?>(
-              localContext,
-              MaterialPageRoute(
-                builder: (_) => const FoodPhotoScreen(),
-              ),
-            );
-            if (!mounted) return;
-            if (item == null) return;
-            String? chosenMeal = _guessMeal(item['name'] as String? ?? '');
-          if (chosenMeal == null) {
-            final sel = await showDialog<String?>(
-              context: localContext,
-              builder: (ctx) => SimpleDialog(
-                title: const Text('Which meal did you have this for?'),
-                children: [
-                  SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'Breakfast'), child: const Text('Breakfast')),
-                  SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'Lunch'), child: const Text('Lunch')),
-                  SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'Dinner'), child: const Text('Dinner')),
-                  SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'Snacks'), child: const Text('Snacks')),
-                ],
-              ),
-            );
-            if (!mounted) return;
-            if (sel == null) return;
-            chosenMeal = sel;
-          }
-          if (!mounted) return;
-          setState(() => _meals[chosenMeal!]!.add(item));
-            // Persist photo/model detected item to provider so charts update
-          try {
-            final sugarVal = (item['sugar'] as num?)?.toDouble() ?? 0.0;
-            // Persist sugar inside the food entry (avoid duplicate quick-entry)
-            await provider.addFoodEntry({
-              'date': DateTime.now().toIso8601String(),
-              'name': item['name'],
-              'meal': chosenMeal,
-              'calories': item['cal'] ?? item['calories'] ?? 0,
-              'protein': item['protein'] ?? 0,
-              'fiber': item['fiber'] ?? 0,
-              'sugar': sugarVal,
-              'servings': item['servings'] ?? 1.0,
-              'serving_grams': item['serving_grams'],
-              'glycemic_index': item['glycemic_index'],
-            });
-            // ensure the local meals reflect the authoritative provider state
-            _syncMealsFromProvider();
-          } catch (e) {
-            savedMessenger.showSnackBar(SnackBar(content: Text('Save failed: $e')));
-          }
-
-          savedMessenger.showSnackBar(
-            SnackBar(
-              content: Text('Added ${item['cal']} Cal • ${item['protein']} g protein • ${item['fiber']} g fibre to $chosenMeal'),
+          // Open the food recognition screen and auto-start the camera.
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const FoodRecognitionTestScreen(autoStart: true),
             ),
           );
         },
